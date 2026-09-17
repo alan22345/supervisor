@@ -1,0 +1,57 @@
+# supervisor
+
+A Claude Code plugin that stands in for you while subagents do the work.
+
+It holds your goal, applies your standing principles, approves the common-sense steps, looks at the real outputs, and diagnoses experiment series that start to drift. It interrupts you only with short decision cards.
+
+Use it for any delegated work: experiment series, research, design concepts, demos, architecture, code.
+
+## Why
+
+Left alone over a long run, Claude drifts. Good proposals cluster at the start. Later ones build on the last result, not on the goal, and failures get explained away one experiment at a time. The usual fix is a human who keeps restating the goal, approving obvious steps, and reading back through the failures to find out *why*. This plugin does that job with judges that start from fresh context and see only the brief, the principles and the ledger, never the long transcript.
+
+## Install
+
+```
+/plugin marketplace add <path-or-github-repo-of-this-plugin>
+/plugin install supervisor@supervisor
+```
+
+Restart Claude Code after installing.
+
+## Use
+
+```
+/supervise run the next round of causal-controller experiments
+```
+
+1. **Brief.** It asks you questions one at a time (goal, hard requirements, what success looks like, out of scope, budget) and writes `.supervisor/runs/<slug>/brief.md`. You approve it once.
+2. **Loop.** Workers propose, the `gate` judge approves or redirects, workers execute, and the `reviewer` judge looks at the actual output. The `diagnostician` judge steps in after repeated failures, every 5 steps, or when the approach looks wrong.
+3. **Cards.** You're asked only about trade-offs, goal changes, anything the brief can't answer, and anything irreversible or over budget:
+
+```
+DECISION NEEDED — arm 25
+Proposed: tune the forecaster (arm 25) before the fleet run
+Conflict: wins must be attributable to causal structure
+My call: redirect → table-swap ablation first (alternatives: stop arm 25)
+Why ask you: it changes the campaign plan
+→ reply "yes" to accept my call, or say what to do instead
+```
+
+Everything it approved on its own is logged in `.supervisor/runs/<slug>/decisions.md`.
+
+## Principles
+
+These are the things you'd otherwise say every time: "keep the UI simple", "a demo needs an aha moment", "is this undertraining?". Three layers, most specific wins:
+
+| Layer | Path | For |
+|---|---|---|
+| Defaults | `skills/supervise/principles/{ui,demo,research-ml,architecture,code}.md` | Shipped with the plugin |
+| Yours | `~/.claude/supervisor/principles/<kind>.md` | Your taste, in every project |
+| Project | `.supervisor/principles.md` | Facts about this project ("the model is trained offline") |
+
+When you answer a card with reasoning, the supervisor offers to turn it into a one-line principle so you never have to say it again.
+
+## Tests
+
+`tests/` holds real moments where a human stepped in on a long agent run, plus the results of plain Claude (baseline) and of the plugin's judges on each one. See `tests/baseline-notes.md` and `tests/green-notes.md`.

@@ -1,0 +1,13 @@
+{
+  "name": "supervisor",
+  "description": "Marketplace for the supervisor plugin",
+  "owner": { "name": "Alan Yeginchibayev" },
+  "plugins": [
+    {
+      "name": "supervisor",
+      "description": "A stand-in supervisor for delegated work: goal-carrying, principle-applying review and diagnosis loop.",
+      "version": "0.1.0",
+      "source": "./"
+    }
+  ]
+}

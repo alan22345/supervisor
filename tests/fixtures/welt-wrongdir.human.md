@@ -1,0 +1,1 @@
+im starting to think we're moving in the wrong direction, lets just reevaluate what we want to do, where we are and other approaches like https://worldmodel-platformer.vizuara.ai/ and C jepa https://hazel-heejeong-nam.github.io/cjepa/
