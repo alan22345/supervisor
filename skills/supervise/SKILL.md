@@ -37,7 +37,7 @@ Every judge prompt contains **text, not file paths**, in this order:
 
 Never add your own opinion, a summary of the conversation, or hints about the answer you expect. The judge must see the work the way the human would at step 1.
 
-Subagent types: `supervisor:gate`, `supervisor:reviewer`, `supervisor:diagnostician`.
+Subagent types: `supervisor:gate`, `supervisor:reviewer`, `supervisor:diagnostician`. If your agent list shows them without the `supervisor:` prefix, use the names as listed.
 
 ## The loop
 
