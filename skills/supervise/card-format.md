@@ -13,6 +13,19 @@ Why ask you: <why the brief and principles can't settle it>
 → reply "yes" to accept my call, or say what to do instead
 ```
 
+## Drift card
+
+Sent when the drift counter reaches the brief's drift limit, or a cap in SKILL.md sends it early. Built from the diagnostician's section 1 and verdict. Every number is copied from the ledger or the diagnosis.
+
+```
+DRIFT — <run name>
+Goal: <success metric now> — unchanged for <N> steps (last moved at step <M>)
+Those steps moved: <side metric, instrument or readout, one line>
+Options: continue: <best in-line step> | switch: <best alternative> | stop
+My call: <one option> (<reason, 15 words max>)
+→ reply continue, switch or stop; "continue" allows <drift limit> more steps
+```
+
 ## Final card
 
 ```

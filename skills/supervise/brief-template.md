@@ -7,13 +7,19 @@
 - <A constraint any approach must satisfy. For example: "must adapt to new apartments at run time"; "wins must be attributable to causal structure".>
 
 ## Success looks like
-<What the human would see or measure that means "done". Concrete: a result, a screen, a number.>
+<What the human would see or measure that means "done". Concrete: a result, a screen, a number. Name the success metric the judges will track.>
+
+## Path to success
+- <What has to exist before the success test can even run. For example: "an action interface for the test gym", "a training mix with rich actions", "a planner". A step counts as progress only if it moves the success metric or finishes one of these.>
 
 ## Out of scope
 - <Things not to work on, even if tempting.>
 
 ## Budget
 <Compute, spend or time the judges may approve without a card. "None" means every spend gets a card.>
+
+## Drift limit
+<Steps in a row without the goal moving before the human gets a drift card. Default 5.>
 
 ## Kinds of work
 <Any of: ui, demo, research-ml, architecture, code>

@@ -40,6 +40,17 @@ Why ask you: it changes the campaign plan
 
 Everything it approved on its own is logged in `.supervisor/runs/<slug>/decisions.md`.
 
+4. **Drift stop.** Every ledger entry records whether the goal moved, as judged by the reviewer. After the brief's drift limit (default 5) of steps in a row without the goal moving, you get a drift card: continue, switch to the diagnostician's best alternative, or stop. No judge can waive it, and cheap steps count too: a run of careful instrument fixes that never reaches the goal is still drift.
+
+```
+DRIFT — transferable physics
+Goal: best pot rate 0.055 vs naive 0.32 — unchanged for 9 steps (last moved at step 8)
+Those steps moved: the adaptation readout and harness units
+Options: continue: $0 matched-unit re-read | switch: slot model + online least-squares head | stop
+My call: switch (nine instrument steps, no model result on the success test)
+→ reply continue, switch or stop; "continue" allows 5 more steps
+```
+
 ## Principles
 
 These are the things you'd otherwise say every time: "keep the UI simple", "a demo needs an aha moment", "is this undertraining?". Three layers, most specific wins:
