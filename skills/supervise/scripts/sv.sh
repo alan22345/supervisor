@@ -197,6 +197,8 @@ cmd_loop() {
   local run; run=$(run_dir "$slug")
   local args=("$@")
   [ ${#args[@]} -eq 0 ] && args=(--model opus --permission-mode auto)
+  # Compact early, in the chunk's session and its subagents alike. Set it yourself to override.
+  export CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=${CLAUDE_AUTOCOMPACT_PCT_OVERRIDE:-60}
   local resume="Use the supervisor:supervise skill to resume run '$slug' for one chunk."
 
   while :; do

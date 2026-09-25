@@ -1,7 +1,7 @@
 {
   "name": "supervisor",
   "description": "A stand-in supervisor for delegated work: carries your goal, applies your standing principles, approves common-sense steps, reviews real outputs, and diagnoses drifting experiment series — interrupting you only with short decision cards.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "author": { "name": "Alan Yeginchibayev" },
   "license": "MIT",
   "keywords": ["supervision", "review", "subagents", "research", "experiments", "drift", "principles"]

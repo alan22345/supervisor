@@ -66,6 +66,7 @@ A long run is mostly re-reading. v0.3.0 keeps that small:
 
 - **Fresh dispatcher per chunk.** All state is on disk (`brief.md`, `ledger.md`, `decisions.md`, `next`), so nothing needs to stay in a session.
 - **Scripts, not typing.** `sv.sh prompt` assembles every judge and worker prompt from the files. Judges append their own full output to `decisions.md` and reply with only their verdict lines.
+- **Early compaction.** The loop sets `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=60`, so a long worker compacts at 60% of its context window, not near the end. On 1M-context models that is still 600k tokens; set `CLAUDE_CODE_AUTO_COMPACT_WINDOW` (tokens) too if you want a smaller window.
 - **Long jobs wait in the shell.** Execute workers launch a long job, reply `WAIT: <command>`, and exit. The loop runs the command, then a fresh `collect` worker gathers the results.
 - **Explicit worker models.** Propose on opus, execute and collect on sonnet, unless the brief's **Worker models** line says otherwise. Proposals are capped at 300 words, summaries at 200.
 - **Input budgets.** Every judge and worker re-reads the brief, principles and ledger each step. `sv.sh` warns above 6 KB for the brief or principles, refuses ledger lines over 300 characters, and tells subagents not to call memory-recall tools.
