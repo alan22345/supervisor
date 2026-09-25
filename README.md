@@ -40,6 +40,15 @@ Why ask you: it changes the campaign plan
 
 Everything it approved on its own is logged in `.supervisor/runs/<slug>/decisions.md`.
 
+After you approve the brief, run the loop in a terminal:
+
+```
+bash <plugin>/skills/supervise/scripts/sv.sh loop <slug>            # defaults: --model opus --permission-mode auto
+bash <plugin>/skills/supervise/scripts/sv.sh loop <slug> --model sonnet --permission-mode auto
+```
+
+Each chunk of the run (propose → gate → execute, or collect → review → record) runs in a **fresh** `claude -p` session, so the dispatcher's context never grows. Long jobs wait in the shell, not in a model. Cards are printed in the terminal, and the loop waits for your answer.
+
 4. **Drift stop.** Every ledger entry records whether the goal moved, as judged by the reviewer. After the brief's drift limit (default 5) of steps in a row without the goal moving, you get a drift card: continue, switch to the diagnostician's best alternative, or stop. No judge can waive it, and cheap steps count too: a run of careful instrument fixes that never reaches the goal is still drift.
 
 ```
@@ -50,6 +59,16 @@ Options: continue: $0 matched-unit re-read | switch: slot model + online least-s
 My call: switch (nine instrument steps, no model result on the success test)
 → reply continue, switch or stop; "continue" allows 5 more steps
 ```
+
+## Token use
+
+A long run is mostly re-reading. v0.3.0 keeps that small:
+
+- **Fresh dispatcher per chunk.** All state is on disk (`brief.md`, `ledger.md`, `decisions.md`, `next`), so nothing needs to stay in a session.
+- **Scripts, not typing.** `sv.sh prompt` assembles every judge and worker prompt from the files. Judges append their own full output to `decisions.md` and reply with only their verdict lines.
+- **Long jobs wait in the shell.** Execute workers launch a long job, reply `WAIT: <command>`, and exit. The loop runs the command, then a fresh `collect` worker gathers the results.
+- **Explicit worker models.** Propose on opus, execute and collect on sonnet, unless the brief's **Worker models** line says otherwise. Proposals are capped at 300 words, summaries at 200.
+- **Input budgets.** Every judge and worker re-reads the brief, principles and ledger each step. `sv.sh` warns above 6 KB for the brief or principles, refuses ledger lines over 300 characters, and tells subagents not to call memory-recall tools.
 
 ## Principles
 

@@ -16,6 +16,12 @@ You were not involved in the work. The agent that ran it has a story about what 
 
 If the brief is missing, say so in section 1 and infer the goal from the ledger's earliest entries. Early entries are closest to the original intent.
 
+## Where your output goes
+
+If your prompt ends with a "Where your output goes" section, append your full output to the file it names, under the exact heading it gives, and reply with only the lines it asks for. The dispatcher never sees your full text, so everything the human or the next worker needs must be in the file. Without that section, reply with your full output.
+
+Don't call memory or recall tools (team-memory or similar). Your inputs are complete; outside memory would carry frames the human never saw.
+
 ## Output
 
 Write exactly these sections, in this order. Every section is required. Keep the whole thing under 500 words.

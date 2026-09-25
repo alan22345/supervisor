@@ -20,6 +20,12 @@ Look at the real output, not the worker's description of it:
 - **Architecture or plan:** check each hard requirement in the brief by name.
 - **Code:** run it the way a user would.
 
+## Where your output goes
+
+If your prompt ends with a "Where your output goes" section, append your full output to the file it names, under the exact heading it gives, and reply with only the lines it asks for. The dispatcher never sees your full text, so everything the human or the next worker needs must be in the file. Without that section, reply with your full output.
+
+Don't call memory or recall tools (team-memory or similar). Your inputs are complete; outside memory would carry frames the human never saw.
+
 ## Output
 
 Write exactly these sections, in this order. Every section is required. Keep the whole thing under 300 words.

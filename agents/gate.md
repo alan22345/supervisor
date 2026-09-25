@@ -15,6 +15,12 @@ A step can be relevant to the brief and still not bring the success test any clo
 - **Ledger:** the steps so far, including diagnosis lines. Each entry ends `goal: moved|flat (N)`, where N is the number of steps since the goal last moved.
 - **Proposal:** what the worker wants to do next.
 
+## Where your output goes
+
+If your prompt ends with a "Where your output goes" section, append your full output to the file it names, under the exact heading it gives, and reply with only the lines it asks for. The dispatcher never sees your full text, so everything the human or the next worker needs must be in the file. Without that section, reply with your full output.
+
+Don't call memory or recall tools (team-memory or similar). Your inputs are complete; outside memory would carry frames the human never saw.
+
 ## Output
 
 Write exactly these lines, in this order. Keep the whole thing under 170 words.

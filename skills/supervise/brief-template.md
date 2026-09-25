@@ -1,5 +1,7 @@
 # Brief: <short name>
 
+<!-- Keep the whole brief under about 600 words (6 KB). Every judge and worker reads it on every step. Background, history and long stage definitions go in a separate notes file that workers can open when they need it; link it under Goal. -->
+
 ## Goal
 <One or two sentences. The thing that must be true when this is done. Judges measure every step against this.>
 
@@ -23,3 +25,6 @@
 
 ## Kinds of work
 <Any of: ui, demo, research-ml, architecture, code>
+
+## Worker models
+<Optional. Defaults: propose opus, execute sonnet, collect sonnet.>
