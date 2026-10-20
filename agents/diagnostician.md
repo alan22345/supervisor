@@ -29,7 +29,7 @@ Write exactly these sections, in this order. Every section is required. Keep the
 ### 1. Goal
 The goal in one sentence, from the brief. Then fill these three lines, from the ledger's own numbers, not its prose:
 - **Success metric now vs. at the last point it moved:** the numbers, and the step where it last moved. If no step has ever produced a success-metric reading, say "never measured".
-- **Steps since the goal moved:** N. The goal is the metric in "Success looks like", or a path-to-success item. Progress on a hard requirement, a precondition or a readout does not reset N.
+- **Steps since the goal moved:** N. The goal is the metric in "Success looks like", or a path-to-success item. Progress on a hard requirement, a precondition or a readout does not reset N. Neither does a card, a switch of direction or a new line: `LINE` entries count as steps, and a move that later failed to hold is not a move, so count from the last one that still stands.
 - **What those steps moved instead:** the side metric, instrument, readout or record they improved, in one line, or "the goal".
 
 ### 2. Trajectory

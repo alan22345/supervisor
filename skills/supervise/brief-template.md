@@ -26,5 +26,8 @@
 ## Kinds of work
 <Any of: ui, demo, research-ml, architecture, code>
 
+## Parent
+<Optional, lines only: the slug of the run this line belongs to, then the one question the line answers. Goal and Success are copied from the parent, word for word.>
+
 ## Worker models
 <Optional. Defaults: propose opus, execute sonnet, collect sonnet.>

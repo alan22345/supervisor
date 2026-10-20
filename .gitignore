@@ -1,2 +1,16 @@
 .supervisor/
 .DS_Store
+app/data/
+app/data.next/
+app/data.old/
+app/sandbox/data.next/
+app/sandbox/data.old/
+app/data.next-*/
+app/data.old-*/
+app/sandbox/data.next-*/
+app/sandbox/data.old-*/
+app/projects.local.json
+node_modules/
+.env
+.env.*
+!.env.example

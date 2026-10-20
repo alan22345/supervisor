@@ -2,11 +2,13 @@
 # Mechanical helpers for the supervise skill. The dispatcher calls these so it
 # never retypes files into its own context.
 #
-#   sv.sh principles <slug> <kind>...          merge principle files into principles.merged.md
+#   sv.sh principles <slug> <kind>...          merge principle files into principles.merged.md, and the
+#                                              per-kind worker instructions (<kind>.work.md) into work.merged.md
 #   sv.sh prompt <slug> <role> [item] [--feedback-stdin]
 #                                              assemble a judge/worker prompt file, print its path
-#   sv.sh ledger <slug> <line>                 append one ledger line, enforcing the length cap
-#   sv.sh next <slug> [value]                  read or set the run's next phase
+#   sv.sh ledger <slug> <line>                 append one ledger line: enforces the length cap, computes
+#                                              the drift counter, announces the drift stop
+#   sv.sh next <slug> [value]                  read or set the run's next phase (refused while a drift stop is open)
 #   sv.sh loop <slug> [claude args...]         run the supervision loop, one fresh session per chunk
 #
 # Roles: gate, reviewer, diagnostician (judges); propose, execute, collect (workers).
@@ -19,6 +21,7 @@ STEP_CAP=300
 NOTE_CAP=400
 BRIEF_WARN_BYTES=6000
 PRINCIPLES_WARN_BYTES=6000
+DRIFT_LIMIT_DEFAULT=5
 
 die() { echo "sv: $*" >&2; exit 1; }
 run_dir() { local r=".supervisor/runs/$1"; [ -d "$r" ] || die "no run at $r"; echo "$r"; }
@@ -45,13 +48,51 @@ latest_diagnosis() {
 
 section() { printf '\n## %s\n\n' "$1"; }
 
+# First line of a "## <name>" section in the brief.
+brief_field() {
+  awk -v name="$2" '$0 == "## " name { on = 1; next } /^## / { on = 0 } on && NF { print; exit }' "$1/brief.md" 2>/dev/null
+}
+
+drift_limit() {
+  local n; n=$(brief_field "$1" "Drift limit" | grep -oE '[0-9]+' | head -n1)
+  echo "${n:-$DRIFT_LIMIT_DEFAULT}"
+}
+
+# A drift stop is open from the entry that reached the limit until the human's answer is logged.
+# A drift card raised early by a cap counts too.
+drift_card_open() { [ -e "$1/drift.pending" ] || head -n1 "$1/card.md" 2>/dev/null | grep -q '^DRIFT'; }
+
+# The counter for a new step or LINE entry: 0 when the goal moved, otherwise one more than the
+# last counted entry. Cards, notes and diagnoses never change it. "flat, retracts M" counts from
+# the last move before step M, unless a later move still stands.
+drift_counter() {
+  awk -v goal="$2" '
+    function counter(line) { return match(line, /\([0-9]+\)[ \t]*$/) ? substr(line, RSTART + 1) + 0 : 0 }
+    BEGIN { if (match(goal, /retracts [0-9]+[a-z]?/)) retract = substr(goal, RSTART + 9, RLENGTH - 9) }
+    /^([0-9]+[a-z]?\. |LINE )/ {
+      if (retract != "" && index($0, retract ". ") == 1) { seen = 1; base = prev; since = 0 }
+      else if (seen && /\| goal: moved/) later_move = 1
+      if (seen) since++
+      prev = counter($0)
+    }
+    END {
+      if (goal ~ /^moved/) print 0
+      else if (seen && !later_move) print base + since + 1
+      else print prev + 1
+    }' "$1/ledger.md"
+}
+
 cmd_principles() {
   local run; run=$(run_dir "$1"); shift
-  local out="$run/principles.merged.md" kind f
-  : > "$out"
+  local out="$run/principles.merged.md" work="$run/work.merged.md" kind f
+  : > "$out"; : > "$work"
   for kind in "$@"; do
     for f in "$SKILL_DIR/principles/$kind.md" "$HOME/.claude/supervisor/principles/$kind.md"; do
       [ -f "$f" ] && { cat "$f"; echo; } >> "$out"
+    done
+    # How a worker goes about this kind of work (the loop inside one step), read by workers only.
+    for f in "$SKILL_DIR/principles/$kind.work.md" "$HOME/.claude/supervisor/principles/$kind.work.md"; do
+      [ -f "$f" ] && { cat "$f"; echo; } >> "$work"
     done
   done
   [ -f .supervisor/principles.md ] && cat .supervisor/principles.md >> "$out"
@@ -126,6 +167,11 @@ cmd_prompt() {
     esac
     shift
   done
+  case "$role" in
+    propose|gate|execute|collect)
+      [ -e "$run/drift.pending" ] &&
+        die "a drift stop is open on this run. Run the diagnostician, write the drift card, set next to card and wait for the human's answer." ;;
+  esac
   local step; step=$(next_step "$run")
   mkdir -p "$run/.prompts" "$run/proposals" "$run/outputs"
 
@@ -156,6 +202,7 @@ cmd_prompt() {
     section "Ledger"; cat "$run/ledger.md" 2>/dev/null
     case "$role" in
       propose|execute|collect)
+        [ -s "$run/work.merged.md" ] && { section "How to work"; cat "$run/work.merged.md"; }
         local diag; diag=$(latest_diagnosis "$run")
         [ -n "$diag" ] && { section "Latest diagnosis"; printf '%s\n' "$diag"; } ;;
     esac
@@ -178,16 +225,49 @@ cmd_prompt() {
 }
 
 cmd_ledger() {
-  local run; run=$(run_dir "$1"); local line=$2 cap=$STEP_CAP
+  local run; run=$(run_dir "$1"); local line=$2 cap=$STEP_CAP counter=""
   case "$line" in *$'\n'*) die "ledger entries are one line" ;; esac
-  case "$line" in DIAGNOSIS:*|CARD*) cap=$NOTE_CAP ;; esac
+  case "$line" in DIAGNOSIS:*|CARD*|LINE\ *) cap=$NOTE_CAP ;; esac
+
+  if [[ "$line" == CARD* ]] && drift_card_open "$run" && [ ! -s "$run/answer.md" ]; then
+    die "a drift card is answered by the human only, and $run/answer.md is empty. No standing instruction covers it. Leave next at card and end the chunk."
+  fi
+
+  if [[ "$line" =~ ^([0-9]+[a-z]?\.\ |LINE\ ) ]]; then
+    local goal_re='\| goal: (moved|flat(, retracts [0-9]+[a-z]?)?)( \([0-9]+\))?[[:space:]]*$'
+    [[ "$line" =~ $goal_re ]] ||
+      die "step and LINE entries end with '| goal: moved', '| goal: flat' or '| goal: flat, retracts <step>', copied from the reviewer. sv.sh adds the counter."
+    local goal=${BASH_REMATCH[1]}
+    counter=$(drift_counter "$run" "$goal")
+    line="${line%| goal:*}| goal: $goal ($counter)"
+  fi
+
   [ "${#line}" -le "$cap" ] || die "ledger line is ${#line} characters, cap is $cap. Shorten it; detail belongs in decisions.md."
   printf '%s\n' "$line" >> "$run/ledger.md"
+
+  [[ "$line" == CARD* ]] && rm -f "$run/drift.pending"
+  local limit; limit=$(drift_limit "$run")
+  if [ -n "$counter" ] && [ "$counter" -gt 0 ] && [ $((counter % limit)) -eq 0 ]; then
+    : > "$run/drift.pending"
+    echo "sv: DRIFT STOP: the goal has not moved for $counter steps (drift limit $limit). Run the diagnostician, write the drift card to $run/card.md, set next to card and end the chunk. Only the human's own answer reopens the run."
+  fi
+  return 0
 }
 
 cmd_next() {
   local run; run=$(run_dir "$1")
-  if [ $# -ge 2 ]; then printf '%s\n' "$2" > "$run/next"; else head -n1 "$run/next" 2>/dev/null; fi
+  [ $# -ge 2 ] || { head -n1 "$run/next" 2>/dev/null; return; }
+  case "$2" in
+    propose|collect|wait:*)
+      [ -e "$run/drift.pending" ] &&
+        die "a drift stop is open on this run. Write the drift card, set next to card and wait for the human's answer." ;;
+  esac
+  printf '%s\n' "$2" > "$run/next"
+  local parent; parent=$(brief_field "$run" "Parent")
+  if [ "$2" = done ] && [ -n "$parent" ]; then
+    echo "sv: this run is a line of '$parent'. Report it there: sv.sh ledger $parent 'LINE $1: <result, with the number> | goal: moved|flat'"
+  fi
+  return 0
 }
 
 run_fingerprint() { cat "$1/next" "$1/ledger.md" "$1/decisions.md" "$1/card.md" 2>/dev/null | cksum; }

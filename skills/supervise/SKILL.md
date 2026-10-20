@@ -11,7 +11,7 @@ You are the **dispatcher**. Workers do the work. Fresh-context judges (`gate`, `
 
 **Core rule: the dispatcher routes, it never judges.** Your context grows over a long run, and growing context is what causes drift. Every "does this make sense?", "is this good?" and "why is this failing?" goes to a fresh judge, even when the answer seems obvious to you.
 
-**Second rule: judges can flag drift, but only the human can excuse it.** A run that keeps making careful steps without moving the goal is drift, however sound each step is. The drift stop below is a counter, not a judgment, and no judge can waive it.
+**Second rule: judges can flag drift, but only the human can excuse it.** A run that keeps making careful steps without moving the goal is drift, however sound each step is. The drift stop below is a counter kept by `sv.sh`, not a judgment. No judge can waive it, you cannot reset it, and no instruction given before the drift card answers it.
 
 **Third rule: the dispatcher stays small.** You handle paths and verdict lines, never file contents. Scripts assemble every prompt, judges write their own records, and long jobs wait in the shell, not in a model's context. Each chunk of the run starts in a fresh session and ends when its state is on disk.
 
@@ -33,8 +33,8 @@ All state lives in `.supervisor/runs/<slug>/` in the current project:
 |---|---|
 | `sv.sh principles <slug> <kind>...` | Merges the principle layers into `principles.merged.md` |
 | `sv.sh prompt <slug> <role> [item] [--feedback-stdin]` | Writes the full prompt for a judge or worker and prints its path |
-| `sv.sh ledger <slug> '<line>'` | Appends a ledger line; refuses lines over the cap |
-| `sv.sh next <slug> [value]` | Reads or sets `next` |
+| `sv.sh ledger <slug> '<line>'` | Appends a ledger line, adds the drift counter, prints `DRIFT STOP` at the limit; refuses lines over the cap |
+| `sv.sh next <slug> [value]` | Reads or sets `next`; refuses to move on while a drift stop is open |
 | `sv.sh loop <slug> [claude args]` | Runs the run chunk by chunk, each in a fresh `claude -p` session (for the human's terminal) |
 
 Roles: `gate`, `reviewer`, `diagnostician`, `propose`, `execute`, `collect`. The item is the proposal file for `gate` and `execute`, and the step's `summary.md` for `reviewer` and `collect`. Pass REDIRECT or REWORK feedback verbatim on stdin with `--feedback-stdin` and a quoted heredoc.
@@ -46,11 +46,12 @@ If `sv.sh` prints a size warning for the brief or principles, put it on a decisi
 One line per step, **at most 300 characters** (`sv.sh ledger` enforces it), in exactly this shape:
 
 ```
-N. <intent> → <key result, with the number> | gate: <verdict> | review: <verdict> | goal: moved|flat (<steps since goal last moved>)
+N. <intent> → <key result, with the number> | gate: <verdict> | review: <verdict> | goal: moved|flat
 ```
 
-- `goal:` is copied from the reviewer's **Goal moved** line. You never decide it yourself.
-- The counter in brackets resets to 0 when `goal: moved`, and otherwise adds 1 to the previous entry's counter. A drift card answered "continue" resets it to 0.
+- `goal:` is copied from the reviewer's **Goal moved** line: `moved`, `flat`, or `flat, retracts <M>` when the reviewer says step M's move did not hold. You never decide it yourself.
+- `sv.sh ledger` adds the counter in brackets: steps since the goal last moved. You never type it. Only `goal: moved` returns it to 0. No card, switch or new line does, and a retracted move is counted as if it never happened.
+- A closed line is one entry on its parent's ledger and counts as a step: `LINE <slug>: <result, with the number> | goal: moved|flat` (see Lines).
 - Diagnoses and human rulings get one line each, at most 400 characters: `DIAGNOSIS: <verdict line>` and `CARD <n>: <the human's decision>`.
 - No paragraphs, no arguments, no corrections to earlier entries, no rulings of your own. If a later step shows an earlier result was wrong, the new entry says so in its own result field.
 
@@ -58,10 +59,12 @@ The ledger is what every judge and worker reads on every step. When it becomes y
 
 ## Principles
 
-At the start, run `sv.sh principles <slug> <kinds>`. It merges, most specific last:
+At the start, run `sv.sh principles <slug> <kinds>`. It merges two things. Principles, read by judges, most specific last:
 1. `principles/<kind>.md` in this skill's base directory (kinds: `ui`, `demo`, `research-ml`, `architecture`, `code`)
 2. `~/.claude/supervisor/principles/<kind>.md`, if it exists
 3. `.supervisor/principles.md` in the project, if it exists
+
+And the **loop for the kind of work**, read by workers: `principles/<kind>.work.md` (and `~/.claude/supervisor/principles/<kind>.work.md`) into `work.merged.md`, which `sv.sh prompt` puts in every worker prompt as "How to work". Research runs one experiment per step and reports numbers; UI and demo work renders, looks and fixes many times inside one step and hands in pixels, never a score. The kinds in the brief choose the loop; the dispatcher never does.
 
 Re-run it after the human approves a new principle.
 
@@ -108,23 +111,37 @@ The loop runs the command in the shell, logs it to `wait.log` and sets `next` to
 ### `collect`: Collect → Review → Record
 1. **Collect.** Worker, role `collect`, with the step's `summary.md`.
 2. **Review** (also straight after a `DONE` from execute). `supervisor:reviewer` with `summary.md`. `PASS` → record. `REWORK` → execute again with the feedback verbatim, then review again (it may `WAIT` again). `APPROACH_WRONG` → diagnose. `UNVERIFIED` → card unless the brief says unverified is acceptable. `ESCALATE` → card.
-3. **Record.** Append one ledger line with `sv.sh ledger`, using the reviewer's `goal:` value. The judges have already filed their full output in `decisions.md`. Check the drift stop, the diagnose triggers and the caps, then set `next` to `propose`, or to `card`.
+3. **Record.** Append one ledger line with `sv.sh ledger`, using the reviewer's `goal:` value. The judges have already filed their full output in `decisions.md`. If `sv.sh ledger` printed `DRIFT STOP`, do the drift stop. Otherwise check the diagnose triggers and the caps, then set `next` to `propose`, or to `card`.
+
+### Look cards (`ui` and `demo` work)
+The first time a step renders a new screen or beat, the chunk ends on a **look card** (see [card-format.md](card-format.md)): write it, set `next` to `card`, stop. The human's answer is a ruling; "right" lets polish begin, anything else goes to the next proposal verbatim. Judges treat a third polish step on a screen the human has not seen as drift. Steps on that screen before the look card: at most one.
 
 ### `card`, with `answer.md` present
-Append the card and the answer to `decisions.md`, add a `CARD <n>:` ledger line, act on the answer (set `next`), delete `answer.md`, and stop. If the answer carries reasoning, offer a principle (see below) as the next card.
+`answer.md` holds what the human said after seeing this card, word for word. The loop writes it from the terminal; in an interactive session you write it from their reply. Never write it from an earlier instruction. Append the card and the answer to `decisions.md`, add a `CARD <n>:` ledger line, act on the answer (set `next`), delete `answer.md`, and stop. If the answer carries reasoning, offer a principle (see below) as the next card.
 
 ## Drift stop
-After every ledger entry, read the counter. When it reaches the brief's **Drift limit** (default 5):
+`sv.sh ledger` prints `DRIFT STOP` when the counter reaches the brief's **Drift limit** (default 5), and again at every multiple of it. Then:
 1. Run `supervisor:diagnostician` (it must return a `DRIFT` verdict when the goal has not moved, see its rules).
-2. Write the **drift card** from [card-format.md](card-format.md) to `card.md`, built from its section 1 and verdict, **whatever its verdict**, and set `next` to `card`.
-3. Propose nothing until the human answers. "Continue" resets the counter; "switch" means the next proposal follows the named alternative; "stop" ends the run with the final card.
+2. Write the **drift card** from [card-format.md](card-format.md) to `card.md`, built from its section 1 and verdict, **whatever its verdict**, set `next` to `card`, and end the chunk.
+3. The run stays stopped until the human answers that card. Until `answer.md` holds their answer, `sv.sh` refuses worker and gate prompts, `next propose` and the card's ledger line. If a resume finds the stop already open (a LINE entry can open it on a parent), start at step 1.
 
-Steps count whatever they cost. A $0 step that only fixes an instrument, a record or a readout still adds 1.
+**A standing instruction never answers a drift card.** "Take the recommended option on any card" or "keep it moving overnight" was said before this drift existed, so it covers decision cards only. A drift stop that waits all night is working as designed.
+
+The answer: "continue" allows one more drift limit of steps on the current line; "switch" means the next proposal follows the named alternative; "stop" ends the run with the final card. None of them resets the counter. The next drift card arrives one drift limit later and shows the full count.
+
+Steps count whatever they cost. A Design step that only fixes an instrument, a record or a readout still adds 1.
+
+## Lines
+A line is a second run under the same goal that tries another approach in parallel. Opening one changes the scope, so it is always a card, and on a drift card it is the "switch" option.
+- The line's brief copies the parent's Goal and Success sections word for word and adds `## Parent`: the parent's slug and the one question the line answers.
+- It runs as its own run, with its own ledger, counter and drift stop.
+- When it finishes, stops or is parked, add one entry to the **parent's** ledger: `sv.sh ledger <parent> 'LINE <slug>: <result, with the number> | goal: moved|flat'`. It is `moved` only if the line's last review moved the parent's success metric. `sv.sh next <slug> done` reminds you.
+- LINE entries count on the parent's counter, so lines that close without moving the goal bring the parent's drift stop closer. A parent that only waits on lines is not exempt.
 
 ## Diagnose
 Run `supervisor:diagnostician` when any of these happens:
 - 3 results in a row that don't `PASS`
-- every 5 ledger entries since the last diagnosis
+- every 5 step or LINE entries since the last diagnosis (cards and notes are not entries)
 - any `APPROACH_WRONG` or gate `DIAGNOSE`
 
 Add its verdict line to the ledger as `DIAGNOSIS: ...`. It files its full output in `decisions.md` itself, and the next workers get it in their prompt. `DIAGNOSIS` → the next proposal must follow its direction 1. `DRIFT` → drift card. `ESCALATE` → card.
@@ -171,5 +188,10 @@ Each new principle adds a check to every future step and is re-read by every jud
 | "One more lever and it'll work" | Check the diagnose triggers and the drift counter. |
 | "The diagnosis says we're drifting but gives a next step, follow it" | Drift card. Only the human excuses drift. |
 | "It's a cheap step, it doesn't count toward drift" | It counts. The counter is steps, not dollars. |
+| "They answered switch, so the count starts over" | Only `goal: moved` resets it. The next card shows the full count. |
+| "That pass didn't replicate, but it did reset the counter" | Log `goal: flat, retracts <M>` from the reviewer's line. |
+| "The lines are separate runs, so the parent isn't drifting" | Each closed line is a LINE entry on the parent. |
+| "Polish went from 54 to 39, that's progress" | A count is not a viewer. For UI the goal moves when a reader or the human says the screen reads right. |
+| "I'll show the human the screens when they're finished" | The first render goes on a look card. Taste is theirs, and early. |
 | "Each step fixed a real defect, so this is progress" | Only if the goal moved. Fixing the instrument is not the goal. |
 | "I remember the number, I'll tell the human" | Copy it from the judge's reply or the file, or leave it out. |
