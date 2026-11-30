@@ -64,7 +64,7 @@ At the start, run `sv.sh principles <slug> <kinds>`. It merges two things. Princ
 2. `~/.claude/supervisor/principles/<kind>.md`, if it exists
 3. `.supervisor/principles.md` in the project, if it exists
 
-And the **loop for the kind of work**, read by workers: `principles/<kind>.work.md` (and `~/.claude/supervisor/principles/<kind>.work.md`) into `work.merged.md`, which `sv.sh prompt` puts in every worker prompt as "How to work". Research runs one experiment per step and reports numbers; UI and demo work renders, looks and fixes many times inside one step and hands in pixels, never a score. The kinds in the brief choose the loop; the dispatcher never does.
+And the **loop for the kind of work**, read by workers: `principles/<kind>.work.md` (and `~/.claude/supervisor/principles/<kind>.work.md`) into `work.merged.md`, which `sv.sh prompt` puts in every worker prompt as "How to work". Research runs one round of experiments per step (several branches when compute allows), keeps only gains that clear the noise on 3 seeds, and reports numbers with their spread; UI and demo work renders, looks and fixes many times inside one step and hands in pixels, never a score. The kinds in the brief choose the loop; the dispatcher never does.
 
 Re-run it after the human approves a new principle.
 

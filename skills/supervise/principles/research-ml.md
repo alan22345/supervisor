@@ -9,6 +9,12 @@
 - **One shared evaluation harness.** A statistic, bar and stop rule written fresh for every experiment is a new place to get the unit, the denominator or the wiring wrong. Fix the metric once, in code, and run every arm through it.
 - **Hard requirements rule out methods.** For example, an offline-trained frozen model cannot learn on the fly; if the goal needs adaptation, it needs a mechanism that adapts.
 
+## Search (benchmarks and hill-climbs)
+- **A gain smaller than the noise is not a gain.** Know the seed-to-seed spread of the metric before the search starts. A change is kept, and the goal counts as moved, only when its gain clears that spread on at least 3 seeds. A string of single-seed keeps below the noise is drift, however many there are.
+- **A plateau calls for a new idea class, not a smaller knob.** When the last several keeps are all small tweaks of the same kind (learning rates, schedules, constants), name the classes not yet tried (throughput and kernels, optimizer design, architecture, data) and prefer a proposal from one of them.
+- **Breadth before depth.** One lineage locks in its early choices. When compute allows, compare several branches per round and keep the best few as parents, instead of a single keep-or-reset line.
+- **Compare at matched budget.** A result against another system means little without its compute and wall time beside it.
+
 ## Is the result real?
 - **Training artifact?** Could this come from the training setup, the data pipeline or the evaluation harness rather than the method?
 - **Under- or over-training?** Check the learning curves, steps vs. data size and train/val gap before concluding a method "doesn't help". Surprising nulls are often undertraining.
