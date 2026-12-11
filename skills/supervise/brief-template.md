@@ -14,6 +14,15 @@
 ## Path to success
 - <What has to exist before the success test can even run. For example: "an action interface for the test gym", "a training mix with rich actions", "a planner". A step counts as progress only if it moves the success metric or finishes one of these.>
 
+## Carried requirements
+<Outside the word cap. Filled by `sv.sh carry <slug> fill` from `carried.md`, which a fresh carry agent (never the one opening the run) writes from earlier runs' `lessons.md`. One line each: `L<n>. do X / don't Y / check Z first | from: <repo>/<slug> step N | why: <why it applies here>`, or `None apply: <reason>`. Judges hold every open line against each proposal. The human strikes a line with a card: `drop L<n>`. Leave this placeholder until the carry agent has run.>
+
+## Builds on
+<Optional. Runs in other repos that this run builds on, as `repo/slug`, one per line, or `none`. The carry agent reads this repo's earlier runs plus these; a run in another repo that is not named here is not a carry source.>
+
+## Apply-by
+<Optional. A Critical carried item is applied, or dated in the proposal's `Carried:` line (`L<n> by step <k>: <check>`), no later than this step number. Past it the item is OVERDUE and the gate must REDIRECT unless the proposal applies it. Default 5.>
+
 ## Out of scope
 - <Things not to work on, even if tempting.>
 

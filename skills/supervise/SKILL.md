@@ -23,6 +23,7 @@ All state lives in `.supervisor/runs/<slug>/` in the current project:
 - `decisions.md`: every verdict and card in full. Judges append their own output here. You append only cards and the human's answers.
 - `next`: one line saying what the next chunk does: `propose`, `wait: <shell command>`, `collect`, `card` or `done`.
 - `card.md`: the card waiting for the human, when `next` is `card` or `done`.
+- `lessons.md`: written at close by a fresh agent. `carried.md`: written at open by a fresh agent.
 - `proposals/`, `outputs/step-NN/`, `.prompts/`: written by workers and by `sv.sh`.
 
 ## The helper script
@@ -35,9 +36,11 @@ All state lives in `.supervisor/runs/<slug>/` in the current project:
 | `sv.sh prompt <slug> <role> [item] [--feedback-stdin]` | Writes the full prompt for a judge or worker and prints its path |
 | `sv.sh ledger <slug> '<line>'` | Appends a ledger line, adds the drift counter, prints `DRIFT STOP` at the limit; refuses lines over the cap |
 | `sv.sh next <slug> [value]` | Reads or sets `next`; refuses to move on while a drift stop is open |
+| `sv.sh carry <slug>` | Builds `.prompts/carry.md` for the carry agent (target brief; for each run naming the target, paths to its ledger, decisions and lessons, and its human answers inline). `carried.md` has `, lists open items, copies it into the brief's slot |
+| `sv.sh lessons check <slug>` | Checks `lessons.md`: each cites `step N` with review PASS and no later retraction, and says `applies to:` |
 | `sv.sh loop <slug> [claude args]` | Runs the run chunk by chunk, each in a fresh `claude -p` session (for the human's terminal) |
 
-Roles: `gate`, `reviewer`, `diagnostician`, `propose`, `execute`, `collect`. The item is the proposal file for `gate` and `execute`, and the step's `summary.md` for `reviewer` and `collect`. Pass REDIRECT or REWORK feedback verbatim on stdin with `--feedback-stdin` and a quoted heredoc.
+Roles: `gate`, `reviewer`, `diagnostician`, `propose`, `execute`, `collect`, `lessons`. The item is the proposal file for `gate` and `execute`, and the step's `summary.md` for `reviewer` and `collect`. Pass REDIRECT or REWORK feedback verbatim on stdin with `--feedback-stdin` and a quoted heredoc.
 
 If `sv.sh` prints a size warning for the brief or principles, put it on a decision card next time you card the human. Don't trim their text yourself.
 
@@ -82,6 +85,7 @@ Re-run it after the human approves a new principle.
 | propose | `general-purpose` | `opus` | the proposal path and a one-line summary |
 | execute | `general-purpose` | `sonnet` | `DONE: <summary path>` or `WAIT: <command>` |
 | collect | `general-purpose` | `sonnet` | `DONE: <summary path>` |
+| lessons, carry | `general-purpose` | `sonnet` | `DONE: <path>` |
 
 Always pass the worker model explicitly. The brief's **Worker models** line, if present, overrides this table. If your agent list shows the judges without the `supervisor:` prefix, use the names as listed.
 
@@ -89,9 +93,10 @@ Always pass the worker model explicitly. The brief's **Worker models** line, if 
 
 1. Identify the kinds of work involved.
 2. Grill the human **one question at a time** until the brief template is filled. Skip anything the principles already cover. Ask for the goal, hard requirements, what success looks like, the **path to success** (what has to exist before the success test can even run), out of scope, and a compute/spend budget if the work runs experiments.
-3. Write `brief.md` within the template's size limit, show it, and get an explicit yes. This is the only approval the human always gives.
-4. Run `sv.sh principles`, create an empty `ledger.md` and `decisions.md`, and run `sv.sh next <slug> propose`.
-5. Tell the human how to run it, with the real path filled in:
+3. Write a draft `brief.md` within the template's size limit, with the template's `## Carried requirements` slot left as its placeholder.
+4. **Carry in.** Run `sv.sh carry <slug>`, spawn a **fresh** subagent (role `lessons, carry` above) on the file it prints, never yourself or the agent that opened the run, then `sv.sh carry <slug> fill`. Show the brief with the filled slot, so the human sees on day 1 what was carried and what was not, and get an explicit yes. This is the only approval the human always gives. A carried line the human strikes becomes a `CARD <n>: drop L<n>` ledger line.
+5. Run `sv.sh principles`, create an empty `ledger.md` and `decisions.md`, and run `sv.sh next <slug> propose`. `sv.sh` refuses `next propose` and the first propose prompt on a brief with the slot until `carried.md` passes (`None apply: <reason>` counts, but it must be written).
+6. Tell the human how to run it, with the real path filled in:
    `bash <base>/scripts/sv.sh loop <slug>`. It uses `--model opus --permission-mode auto` unless other `claude` flags are given. It prints each card and waits for their answer in the terminal.
 
 ## Chunks
@@ -111,7 +116,7 @@ The loop runs the command in the shell, logs it to `wait.log` and sets `next` to
 ### `collect`: Collect → Review → Record
 1. **Collect.** Worker, role `collect`, with the step's `summary.md`.
 2. **Review** (also straight after a `DONE` from execute). `supervisor:reviewer` with `summary.md`. `PASS` → record. `REWORK` → execute again with the feedback verbatim, then review again (it may `WAIT` again). `APPROACH_WRONG` → diagnose. `UNVERIFIED` → card unless the brief says unverified is acceptable. `ESCALATE` → card.
-3. **Record.** Append one ledger line with `sv.sh ledger`, using the reviewer's `goal:` value. The judges have already filed their full output in `decisions.md`. If `sv.sh ledger` printed `DRIFT STOP`, do the drift stop. Otherwise check the diagnose triggers and the caps, then set `next` to `propose`, or to `card`.
+3. **Record.** Append one ledger line with `sv.sh ledger`, using the reviewer's `goal:` value. The judges have already filed their full output in `decisions.md`. If `sv.sh ledger` printed `DRIFT STOP`, do the drift stop. Otherwise check the diagnose triggers and the caps, then set `next` to `propose`, or to `card`. When the step applied a carried requirement, write `applies L<n>` in its ledger line: the item stays open (in every propose, gate and diagnosis prompt) until a PASS step line applies it or a `CARD <n>: drop L<n>` line drops it. Only the `## Critical` tier is open. A proposal's `Carried:` line applies each open Critical item or dates it (`L<n> by step <k>: <check>`, k within the brief's `Apply-by`, default 5); `sv.sh carry <slug> due <proposal>` runs inside `sv.sh prompt <slug> gate` and refuses otherwise. A Critical item still open after the window is OVERDUE: the proposal must apply it, and the gate REDIRECTs without that.
 
 ### Look cards (`ui` and `demo` work)
 The first time a step renders a new screen or beat, the chunk ends on a **look card** (see [card-format.md](card-format.md)): write it, set `next` to `card`, stop. The human's answer is a ruling; "right" lets polish begin, anything else goes to the next proposal verbatim. Judges treat a third polish step on a screen the human has not seen as drift. Steps on that screen before the look card: at most one.
@@ -152,6 +157,8 @@ Add its verdict line to the ledger as `DIAGNOSIS: ...`. It files its full output
 - The same diagnosis root cause twice in a row, or two diagnoses in a row that both say the goal did not move → drift card, even below the drift limit
 
 ## Finish
+**Lessons out.** Before `done`, spawn a fresh agent on `sv.sh prompt <slug> lessons` to write `lessons.md` (each citing a PASS, unretracted ledger step with its number and spread, each with `applies to:`). `sv.sh lessons check <slug>` runs the mechanical checks, and `sv.sh next <slug> done` is refused until they pass (a run with no ledger steps is exempt). Then have `supervisor:reviewer` judge it: `sv.sh prompt <slug> reviewer <run>/lessons.md`. It reads the cited steps' files and gives REWORK for unsupported, generic or overscoped lines. A lesson a competent agent would follow anyway is generic.
+
 When a review `PASS` meets the brief's success criteria, write the final card from [card-format.md](card-format.md) to `card.md` and set `next` to `done`: the result, a one-paragraph summary of what was auto-approved, a link to `decisions.md`, and suggested principles.
 
 ## Cards
