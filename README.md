@@ -25,8 +25,8 @@ Restart Claude Code after installing.
 /supervise run the next round of causal-controller experiments
 ```
 
-1. **Brief.** It asks you questions one at a time (goal, hard requirements, what success looks like, out of scope, budget) and writes `.supervisor/runs/<slug>/brief.md`. You approve it once.
-2. **Loop.** Workers propose, the `gate` judge approves or redirects, workers execute, and the `reviewer` judge looks at the actual output. The `diagnostician` judge steps in after repeated failures, every 5 steps, or when the approach looks wrong.
+1. **Brief.** It asks you questions one at a time (goal, the claim you'll make when it's done, what you'd be upset to learn, hard requirements, what success looks like, out of scope, budget) and writes `.supervisor/runs/<slug>/brief.md`. You approve it once.
+2. **Loop.** Workers propose, the `gate` judge approves or redirects, workers execute, and the `reviewer` judge looks at the actual output. The `diagnostician` judge steps in after repeated failures, every 5 steps, or when the approach looks wrong. The `skeptic` judge reads the code behind every "goal moved" and audits the whole system from scratch every 5 steps and before the final card. Its question is whether the result is what you'd believe from the card, or whether something you wouldn't assume does the work: a scripted path, copied-in constants, a looser bar, tuning on the test data. If it is the second, the run stops on a claim card only you can answer.
 3. **Cards.** You're asked only about trade-offs, goal changes, anything the brief can't answer, and anything irreversible or over budget:
 
 ```

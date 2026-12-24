@@ -8,7 +8,8 @@
 #                                              assemble a judge/worker prompt file, print its path
 #   sv.sh ledger <slug> <line>                 append one ledger line: enforces the length cap, computes
 #                                              the drift counter, announces the drift stop
-#   sv.sh next <slug> [value]                  read or set the run's next phase (refused while a drift stop is open)
+#   sv.sh next <slug> [value]                  read or set the run's next phase (refused while a drift or claim stop is open)
+#   sv.sh prompt <slug> skeptic <summary.md|audit>   the skeptic on a step's result, or a from-scratch audit (also the claim check at open)
 #   sv.sh atlas record <slug>                  store the run's new ledger, verdict and card rows (sv.sh ledger calls it)
 #   sv.sh atlas import <run dir>...            backfill the cross-repo look-back store from existing runs (idempotent)
 #   sv.sh atlas search '<terms>' [--repo R] [--run S] [--since YYYY-MM-DD] [--limit N] [--all]
@@ -21,7 +22,7 @@
 #   sv.sh carry <slug> due <proposal>          refuse a proposal that does not apply or date-plan every open Critical item (Apply-by window)
 #   sv.sh carry <slug> check|open|fill         check carried.md; list open items (not applied, not dropped); copy it into the brief slot
 #
-# Roles: gate, reviewer, diagnostician (judges); propose, execute, collect, lessons (workers).
+# Roles: gate, reviewer, diagnostician, skeptic (judges); propose, execute, collect, lessons (workers).
 # Paths are relative to the project root, where .supervisor/ lives.
 
 set -uo pipefail
@@ -32,6 +33,7 @@ NOTE_CAP=400
 BRIEF_WARN_BYTES=6000
 PRINCIPLES_WARN_BYTES=6000
 DRIFT_LIMIT_DEFAULT=5
+AUDIT_EVERY_DEFAULT=5
 
 die() { echo "sv: $*" >&2; exit 1; }
 run_dir() { local r=".supervisor/runs/$1"; [ -d "$r" ] || die "no run at $r"; echo "$r"; }
@@ -71,6 +73,45 @@ drift_limit() {
 # A drift stop is open from the entry that reached the limit until the human's answer is logged.
 # A drift card raised early by a cap counts too.
 drift_card_open() { [ -e "$1/drift.pending" ] || head -n1 "$1/card.md" 2>/dev/null | grep -q '^DRIFT'; }
+
+# ---- belief check: the skeptic, audits and the claim stop ----------------------------------
+# A claim stop is open from a skeptic BROKEN/UNTESTED (step or audit) until the human's answer is logged.
+claim_card_open() { [ -e "$1/claim.pending" ] || head -n1 "$1/card.md" 2>/dev/null | grep -q '^CLAIM'; }
+human_stop_open() { drift_card_open "$1" || claim_card_open "$1"; }
+stop_message() {
+  if [ -e "$1/claim.pending" ]; then
+    echo "a claim stop is open on this run: the skeptic found the result is not what the human would believe. Write the claim card from the skeptic's output, set next to card and wait for the human's answer."
+  else
+    echo "a drift stop is open on this run. Run the diagnostician, write the drift card, set next to card and wait for the human's answer."
+  fi
+}
+has_claim() { grep -q '^## Claim[[:space:]]*$' "$1/brief.md" 2>/dev/null && [ -n "$(brief_field "$1" "Claim" | grep -v '^<')" ]; }
+audit_every() {
+  local n; n=$(brief_field "$1" "Audit every" | grep -oE '[0-9]+' | head -n1)
+  echo "${n:-$AUDIT_EVERY_DEFAULT}"
+}
+# Step and LINE entries since the last AUDIT line (all of them if there is none).
+since_audit() {
+  awk '/^AUDIT:/ { n = 0; next } /^([0-9]+[a-z]?\. |LINE )/ { n++ } END { print n + 0 }' "$1/ledger.md" 2>/dev/null
+}
+has_audit() { grep -q '^AUDIT:' "$1/ledger.md" 2>/dev/null; }
+# 0 when the run may take a new step: the brief has a Claim, the claim check ran, no audit is due.
+# A brief without a ## Claim section predates the belief check (v0.8): it is never blocked, only warned.
+legacy_brief() { ! grep -q '^## Claim[[:space:]]*$' "$1/brief.md" 2>/dev/null; }
+legacy_warn() { echo "sv: warning: this brief has no ## Claim (opened before v0.8), so the belief check is advisory here. Card the human once to add ## Claim and ## Upset to learn in their words; from then on the skeptic's rules bind." >&2; }
+belief_ready() {
+  local run=$1
+  legacy_brief "$run" && { legacy_warn; return 0; }
+  has_claim "$run" || { echo "sv: the brief has no Claim filled in. Ask the human for the sentence they will say when this is done, and what they would be upset to learn, then add ## Claim and ## Upset to learn to brief.md in their words." >&2; return 1; }
+  has_audit "$run" || { echo "sv: the claim check has not run. Spawn the skeptic on 'sv.sh prompt <slug> skeptic audit' and log its verdict as 'AUDIT: <verdict> — <claim as it stands>' before the first step." >&2; return 1; }
+  local due; due=$(since_audit "$run")
+  [ "$due" -ge "$(audit_every "$run")" ] && { echo "sv: an audit is due ($due step entries since the last one). Spawn the skeptic on 'sv.sh prompt <slug> skeptic audit' and log 'AUDIT: <verdict> — <claim as it stands>'." >&2; return 1; }
+  return 0
+}
+# 'next done' needs an AUDIT that HOLDS, after the last step entry.
+final_audit_ok() {
+  awk '/^([0-9]+[a-z]?\. |LINE )/ { ok = 0 } /^AUDIT: HOLDS/ { ok = 1 } /^AUDIT: (BROKEN|UNTESTED)/ { ok = 0 } END { exit ok ? 0 : 1 }' "$1/ledger.md" 2>/dev/null
+}
 
 # The counter for a new step or LINE entry: 0 when the goal moved, otherwise one more than the
 # last counted entry. Cards, notes and diagnoses never change it. "flat, retracts M" counts from
@@ -393,6 +434,8 @@ carry_prompt() {
         [ -s "$d/ledger.md" ] && echo "- ledger: $d""ledger.md"
         [ -s "$d/decisions.md" ] && echo "- decisions: $d""decisions.md"
         [ -s "$d/lessons.md" ] && echo "- lessons: $d""lessons.md"
+        grep -qE '^[0-9]+[a-z]?\. ' "$d/ledger.md" 2>/dev/null && [ ! -s "$d/decisions.md" ] &&
+          echo "- UNJUDGED: this run has ledger steps but no decisions.md, so no gate, reviewer or skeptic ever ran. Its results are the worker's own claims: nothing from it is Critical, and anything this run builds on from it must be checked by the skeptic first."
         if [ -s "$d/decisions.md" ]; then
           echo; echo "#### Human answers in $repo/$(basename "$abs")"; echo
           human_answers "$d""decisions.md"
@@ -407,6 +450,7 @@ Work from the source records, not only from the lessons files: read each source 
 Sort every line into two tiers, no cap:
 - Critical: a competent agent starting this run without it would likely lose many steps finding it out, or the human already had to force it. Established results on method, architecture, training recipe, data, environment variation, and law-level or mechanism reads, including negative results, each change what this run builds or tests even when the brief does not mention the topic. A result that held in a related setup is Critical only when it fits this brief (next paragraph).
 - Background: still true and relevant, less costly to miss.
+A line from an UNJUDGED source run is never Critical.
 A line that conflicts with a rule of this brief (frozen models, a measured race the brief requires, matched budgets or matched arms) is not Critical: it goes to Background or out. Critical means the line changes something this brief actually says, and you can quote it.
 Leave out ops tips (launchers, job names, cost meters, bucket checkers, logging, library versions), single-setup details and generic advice. If two lines say the same thing, keep the one with the stronger evidence.
 Write \`$run/carried.md\` with two headers, \`## Critical\` then \`## Background\`, and under them one line per lesson, best first:
@@ -595,9 +639,9 @@ cmd_prompt() {
   done
   case "$role" in
     propose|gate|execute|collect)
-      [ -e "$run/drift.pending" ] &&
-        die "a drift stop is open on this run. Run the diagnostician, write the drift card, set next to card and wait for the human's answer." ;;
+      { [ -e "$run/drift.pending" ] || [ -e "$run/claim.pending" ]; } && die "$(stop_message "$run")" ;;
   esac
+  case "$role" in propose|gate) belief_ready "$run" || exit 1 ;; esac
   [ "$role" = propose ] && { carry_required "$run" || exit 1; }
   [ "$role" = gate ] && [ -n "$item" ] && { carried_due "$run" "$item" || die "the gate waits for a proposal that applies or dates every open Critical carried item (sv.sh carry $slug due)"; }
   local step; step=$(next_step "$run")
@@ -615,6 +659,7 @@ cmd_prompt() {
     execute|collect) out="$run/outputs/step-$(printf %02d "$step")" ;;
     lessons) out="$run/lessons.md" ;;
     gate|reviewer|diagnostician) ;;
+    skeptic) [ -n "$item" ] || die "usage: sv.sh prompt <slug> skeptic <summary.md|audit>" ;;
     *) die "unknown role: $role" ;;
   esac
 
@@ -625,10 +670,13 @@ cmd_prompt() {
     echo "# Step $step · $role"
     section "Brief"; cat "$run/brief.md"
     case "$role" in
-      gate|reviewer|diagnostician)
+      gate|reviewer|diagnostician|skeptic)
         section "Principles"; cat "$run/principles.merged.md" 2>/dev/null ;;
     esac
-    section "Ledger"; cat "$run/ledger.md" 2>/dev/null
+    # An audit starts from the brief and the system as it is, not from the ledger's story.
+    if [ "$role" != skeptic ] || [ "$item" != audit ]; then
+      section "Ledger"; cat "$run/ledger.md" 2>/dev/null
+    fi
     case "$role" in
       propose|gate|diagnostician) carried_block "$run" "$role" ;;
     esac
@@ -641,6 +689,13 @@ cmd_prompt() {
     case "$role" in
       gate)     section "Proposal"; cat "$item" ;;
       execute)  section "Approved proposal"; cat "$item" ;;
+      skeptic)  if [ "$item" = audit ]; then
+                  section "Audit target"
+                  echo "The whole system as it stands now, in this repo ($(pwd)). The ledger is left out on purpose: work out what the system actually does from the code, configs, data and eval records, and hold it to the brief's Claim and Upset to learn."
+                  echo "Step outputs so far, if you need numbers: \`$run/outputs/\`."
+                else
+                  section "Outputs"; echo "Output directory: \`$(dirname "$item")/\`"; echo; echo "Worker's summary (a lead, not evidence):"; echo; cat "$item"
+                fi ;;
       reviewer) section "Outputs"; echo "Output directory: \`$(dirname "$item")/\`"; echo; echo "Worker's summary:"; echo; cat "$item"
                 [ "$(basename "$item")" = lessons.md ] && lessons_review_block "$run" ;;
       collect)  section "Launch summary"; cat "$item"
@@ -652,6 +707,8 @@ cmd_prompt() {
       gate)          judge_footer "$run" "$(decision_heading "$run" "$step" gate)" "your Verdict line." ;;
       reviewer)      judge_footer "$run" "$(decision_heading "$run" "$step" reviewer)" "your Goal moved line and your Verdict line." ;;
       diagnostician) judge_footer "$run" "$(decision_heading "$run" "$step" diagnostician)" "the three lines of section 1 and your Verdict line." ;;
+      skeptic)       local sk=skeptic; [ "$item" = audit ] && sk=audit
+                     judge_footer "$run" "$(decision_heading "$run" "$step" "$sk")" "your Claim as it stands line and your Verdict line." ;;
       lessons)       lessons_footer "$run" "$out" ;;
       *)             worker_footer "$role" "$run" "$step" "$out" ;;
     esac
@@ -662,10 +719,30 @@ cmd_prompt() {
 cmd_ledger() {
   local run; run=$(run_dir "$1"); local line=$2 cap=$STEP_CAP counter=""
   case "$line" in *$'\n'*) die "ledger entries are one line" ;; esac
-  case "$line" in DIAGNOSIS:*|CARD*|LINE\ *) cap=$NOTE_CAP ;; esac
+  case "$line" in DIAGNOSIS:*|CARD*|LINE\ *|AUDIT:*) cap=$NOTE_CAP ;; esac
 
-  if [[ "$line" == CARD* ]] && drift_card_open "$run" && [ ! -s "$run/answer.md" ]; then
-    die "a drift card is answered by the human only, and $run/answer.md is empty. No standing instruction covers it. Leave next at card and end the chunk."
+  if [[ "$line" == CARD* ]] && human_stop_open "$run" && [ ! -s "$run/answer.md" ]; then
+    die "a drift or claim card is answered by the human only, and $run/answer.md is empty. No standing instruction, night protocol or self-answer covers it. Leave next at card and end the chunk."
+  fi
+  case "$line" in *SELF-ANSWERED*|*self-answered*)
+    die "no ledger entry is self-answered. A choice that changes how the result is reached, the bar or the claim is the human's: card it. Anything else is a gated step." ;;
+  esac
+
+  local claim_stop=""
+  if [[ "$line" == AUDIT:* ]]; then
+    [[ "$line" =~ ^AUDIT:\ (HOLDS|BROKEN|UNTESTED)\ —\ .+ ]] ||
+      die "audit entries read 'AUDIT: HOLDS|BROKEN|UNTESTED — <the skeptic's claim as it stands>', copied from the skeptic."
+    [ "${BASH_REMATCH[1]}" = HOLDS ] || claim_stop=1
+  fi
+  if [[ "$line" =~ ^[0-9]+[a-z]?\.\  ]]; then
+    local sk=""; [[ "$line" =~ \|\ skeptic:\ (HOLDS|BROKEN|UNTESTED) ]] && sk=${BASH_REMATCH[1]}
+    if [[ "$line" =~ \|\ goal:\ moved ]] && [ "$sk" != HOLDS ] && legacy_brief "$run" && [ -z "$sk" ]; then
+      legacy_warn
+    elif [[ "$line" =~ \|\ goal:\ moved ]]; then
+      [ "$sk" = HOLDS ] ||
+        die "a step logged 'goal: moved' needs '| skeptic: HOLDS' before the goal field: run the skeptic on the step (sv.sh prompt <slug> skeptic <summary.md>). If it said BROKEN or UNTESTED, log 'goal: flat' with that verdict."
+    fi
+    [ -n "$sk" ] && [ "$sk" != HOLDS ] && claim_stop=1
   fi
 
   if [[ "$line" =~ ^([0-9]+[a-z]?\.\ |LINE\ ) ]]; then
@@ -681,7 +758,11 @@ cmd_ledger() {
   printf '%s\n' "$line" >> "$run/ledger.md"
   ( atlas_record "$run" ) || echo "sv: warning: could not record to the atlas; the ledger line is kept" >&2
 
-  [[ "$line" == CARD* ]] && rm -f "$run/drift.pending"
+  [[ "$line" == CARD* ]] && rm -f "$run/drift.pending" "$run/claim.pending"
+  if [ -n "$claim_stop" ]; then
+    : > "$run/claim.pending"
+    echo "sv: CLAIM STOP: the skeptic says the result is not what the human would believe. Write the claim card to $run/card.md from the skeptic's output, set next to card and end the chunk. Only the human's own answer reopens the run."
+  fi
   local limit; limit=$(drift_limit "$run")
   if [ -n "$counter" ] && [ "$counter" -gt 0 ] && [ $((counter % limit)) -eq 0 ]; then
     : > "$run/drift.pending"
@@ -694,12 +775,15 @@ cmd_next() {
   local run; run=$(run_dir "$1")
   [ $# -ge 2 ] || { head -n1 "$run/next" 2>/dev/null; return; }
   case "$2" in
-    propose|collect|wait:*)
-      [ -e "$run/drift.pending" ] &&
-        die "a drift stop is open on this run. Write the drift card, set next to card and wait for the human's answer." ;;
+    propose|collect|wait:*|done)
+      { [ -e "$run/drift.pending" ] || [ -e "$run/claim.pending" ]; } && die "$(stop_message "$run")" ;;
   esac
-  [ "$2" = propose ] && { carry_required "$run" || exit 1; }
-  [ "$2" = done ] && lessons_required "$run"
+  [ "$2" = propose ] && { carry_required "$run" || exit 1; belief_ready "$run" || exit 1; }
+  if [ "$2" = done ]; then
+    lessons_required "$run"
+    has_steps "$run" && ! legacy_brief "$run" && ! final_audit_ok "$run" &&
+      die "the final card waits for an audit that HOLDS after the last step: spawn the skeptic on 'sv.sh prompt <slug> skeptic audit', log 'AUDIT: <verdict> — <claim>', and copy its claim line onto the final card."
+  fi
   printf '%s\n' "$2" > "$run/next"
   local parent; parent=$(brief_field "$run" "Parent")
   if [ "$2" = done ] && [ -n "$parent" ]; then

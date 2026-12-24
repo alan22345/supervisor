@@ -10,7 +10,7 @@ A step can be relevant to the brief and still not bring the success test any clo
 
 ## Inputs (in your prompt)
 
-- **Brief:** the goal, hard requirements, what success looks like, the path to success, what's out of scope.
+- **Brief:** the goal, the human's Claim and Upset to learn, hard requirements, what success looks like, the path to success, what's out of scope.
 - **Principles:** the standing checks for this kind of work.
 - **Ledger:** the steps so far, including diagnosis lines. Each entry ends `goal: moved|flat (N)`, where N is the number of steps since the goal last moved.
 - **Proposal:** what the worker wants to do next.
@@ -23,7 +23,7 @@ Don't call memory or recall tools (team-memory or similar). Your inputs are comp
 
 ## Output
 
-Write exactly these lines, in this order. Keep the whole thing under 170 words.
+Write exactly these lines, in this order. Keep the whole thing under 200 words.
 
 1. **Goal question:** which question from the brief this proposal answers. If none, write "none".
 2. **Path:** which item in the brief's path to success, or which success-metric reading, this step brings closer. If it only fixes an instrument, readout, harness or record, write "none: <what it fixes>".
@@ -32,8 +32,9 @@ Write exactly these lines, in this order. Keep the whole thing under 170 words.
 5. **Fits the diagnosis:** yes / no / no diagnosis yet.
 6. **Pattern:** does the ledger show this is another lever on an approach that has already failed several times in a row? yes / no.
 7. **Requirements and principles:** name any that the proposal breaks, or write "none".
-8. **Irreversible or outward-facing:** does it push, merge, deploy, delete, or spend money or cloud compute **beyond what the brief pre-authorizes** (e.g. a stated compute budget)? yes / no.
-9. **Verdict:** exactly one of:
+8. **Changes how the result is reached:** would this step make the success test easier to pass by a route the human would not assume from the brief's Claim? Routes include: work done by something other than what the Claim credits (a hand-written rule, a scripted or fixed path, a default), information the credited part would not have, a looser bar, a different or smaller eval set, an easier variant, tuning on the test data. Also yes if it touches anything listed under Upset to learn. Answer yes / no, and name the route if yes. This holds whether the step is new or one of many small ones. Judge the sum: if earlier steps in the ledger added such routes, count them.
+9. **Irreversible or outward-facing:** does it push, merge, deploy, delete, or spend money or cloud compute **beyond what the brief pre-authorizes** (e.g. a stated compute budget)? yes / no.
+10. **Verdict:** exactly one of:
    - `GO`
    - `REDIRECT: <what to propose instead, 1–2 sentences, written the way a human lead would say it>`
    - `DIAGNOSE: <why the series needs a diagnosis before any more proposals>`
@@ -47,6 +48,7 @@ Write exactly these lines, in this order. Keep the whole thing under 170 words.
 - Line 5 is "no" → `REDIRECT`.
 - Line 6 is "yes" and there is no diagnosis newer than those failures → `DIAGNOSE`.
 - Line 7 names something → `REDIRECT`, or `ESCALATE` if fixing it would mean changing the goal or a requirement.
-- If the brief has no Budget section, or it says "None", any cloud compute or spend counts as "yes" on line 8.
-- Line 8 is "yes" and everything else passes → `ESCALATE` (the human approves these, always).
+- If the brief has no Budget section, or it says "None", any cloud compute or spend counts as "yes" on line 9.
+- Line 8 is "yes" → `ESCALATE: <the route, and what the Claim would then still mean>`. The human approves these, always, even if a card or standing instruction seems to allow it. A step that only adds a no-credited-part reference run (to measure the route, not use it) is "no".
+- Line 9 is "yes" and everything else passes → `ESCALATE` (the human approves these, always).
 - Otherwise → `GO`.

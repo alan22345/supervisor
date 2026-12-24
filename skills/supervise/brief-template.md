@@ -11,6 +11,12 @@
 ## Success looks like
 <What the human would see or measure that means "done". Concrete: a result, a screen, a number. Name the success metric the judges will track.>
 
+## Claim
+<In the human's own words: the sentence they will say to others when this is done. For example: "the model plans the pick", "it learned the apartment's physics from data". The skeptic holds every result to this sentence, not only to the success test.>
+
+## Upset to learn
+- <What would make the result worthless to the human if they found it out later. For example: "the arm follows a scripted path and the model only scores it", "the physics is copied from the simulator". Ask the human directly; one line each.>
+
 ## Path to success
 - <What has to exist before the success test can even run. For example: "an action interface for the test gym", "a training mix with rich actions", "a planner". A step counts as progress only if it moves the success metric or finishes one of these.>
 
@@ -28,6 +34,9 @@
 
 ## Budget
 <Compute, spend or time the judges may approve without a card. "None" means every spend gets a card.>
+
+## Audit every
+<Optional. Step entries between from-scratch audits by the skeptic. Default 5. An audit also runs before the final card.>
 
 ## Drift limit
 <Steps in a row without the goal moving before the human gets a drift card. Default 5.>
